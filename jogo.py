@@ -30,7 +30,53 @@ del r_, g_, b_, agua, m
 for x,y in BAUS + [INICIO]: solo[x-40:x+40, y-40:y+40] = True
 solo[:40] = False; solo[-40:] = False; solo[:,:40] = False; solo[:,-40:] = False
 def terra(x,y): return 0<=x<MW and 0<=y<MH and bool(solo[int(x),int(y)])
-casas, arvores, montes, enfeites, solidos = [], [], [], [], []
+casas, arvores, montes, enfeites, solidos, props = [], [], [], [], [], []
+rnd = random.Random(7)
+pintura = chao            # cores da imagem, usadas para saber o que levantar
+vilas = pts((230,75),(610,195),(1340,180),(230,520),(1445,430),(780,580),(1355,670),(1265,760),(1610,800),(1900,940),(1285,1000),(180,930),(590,690),(860,870),(1137,420))
+livres = BAUS + [INICIO]
+def vago(x,y,d): return all(math.dist((x,y),q) > d for q in livres)
+def estrada(x,y):
+    r,g,b = (int(v) for v in pintura[x,y]); return r>170 and g>130 and b<170
+for cx,cy in vilas:
+    for dx,dy in ((-110,-80),(110,-80),(-150,70),(150,70)):
+        c = pg.Rect(cx+dx-55, cy+dy-45, 110, 90)
+        if terra(*c.center) and vago(*c.center,110): casas.append(c); solidos.append(c)
+def monte(x,y,cor,tam):
+    props.append((x,y,"monte",(cor,tam)))
+    if vago(x,y,150): solidos.append(pg.Rect(x-45,y-30,90,60))
+for q in pts((580,100),(690,110),(760,55),(850,45),(840,155),(900,240),(930,290),(880,365),(370,235),(450,205),(510,130),(1160,60),(1220,110),(1150,180),(1100,240)):
+    monte(*q,(108,112,128),1.0)
+for q in pts((1605,610),(1675,680),(1790,650),(1850,740),(1790,820),(1780,910),(1600,965),(1660,990),(1560,1045),(1690,1020),(1860,1060)):
+    monte(*q,(150,95,65),.75)
+monte(3770,150,(75,55,55),1.7)
+props += [(2044,180,"farol",(90,200,255)), (124,1190,"farol",(220,80,70)), (1044,800,"gigante",None)]
+props += [(x,y,"farol",(175,60,55)) for x,y in pts((1105,385),(1170,385),(1137,365))]
+for gx in range(60,MW-60,58):
+    for gy in range(60,MH-60,58):
+        x,y = gx+rnd.randrange(-18,19), gy+rnd.randrange(-18,19)
+        r,g,b = (int(v) for v in pintura[x,y])
+        if not terra(x,y) or estrada(x,y) or not vago(x,y,100) or any(math.dist((x,y),v)<230 for v in vilas): continue
+        if x<1100 and y<600: tipo, cor = ("pinho",(205,225,235)) if b>110 else (None,None)
+        elif r>200 and b>140 and g<185: tipo, cor = "copa", (240,150,195)
+        elif x>2900 and y<1350 and r>120 and g<135 and b<80 and r>g+35: tipo, cor = "copa", (215,105,35)
+        elif g>r+8 and g<165 and b<110: tipo, cor = rnd.choice((("pinho",(40,105,55)),("copa",(62,135,58))))
+        else: tipo, cor = None, None
+        if tipo:
+            props.append((x,y,tipo,cor)); solidos.append(pg.Rect(x-8,y-5,16,14))
+# chão limpo: cores suaves do mapa, mantendo estradas, lava e água
+macio = pg.surfarray.array3d(pg.transform.smoothscale(pg.transform.smoothscale(mapa,(256,144)),(MW,MH)))
+r_,g_,b_ = (pintura[:,:,n] for n in range(3))
+manter = ((r_>170)&(g_>130)&(b_<170)) | ((r_>200)&(g_<130)&(b_<70)&(np.arange(MH)[None,:]<600))
+chao = np.where(manter[:,:,None], pintura, macio)
+chao[~solo] = (38,125,165)
+for cx,cy in vilas:
+    xs, ys = np.ogrid[-170:170,-170:170]
+    area = chao[cx-170:cx+170, cy-170:cy+170]
+    area[(xs*xs+ys*ys < 170*170)[:area.shape[0],:area.shape[1]]] = (178,164,136)
+grao = np.repeat(np.repeat(np.random.default_rng(3).integers(-9,10,(MW//8,MH//8),np.int8),8,0),8,1)
+chao = np.clip(chao.astype(np.int16)+grao[:,:,None],0,255).astype(np.uint8)
+del pintura, macio, manter, r_, g_, b_, grao
 ARQ = os.path.join(os.path.expanduser("~"), "cinzas_mundo.json")
 S = {"cr":1600,"own":{"0":1},"ativo":0,"pity":0,"xp":0,"baus":[],"abates":0,"chefe":0,"pago":0,"pos":[500,430]}
 if os.path.exists(ARQ):
@@ -188,7 +234,8 @@ while True:
             if -300 < sx < W+300: coisas.append((z,sx,H_+alt*k,k,tipo,dado))
     for x,y,tipo in enfeites:
         if abs(x-p.x)<750 and abs(y-p.y)<750: ver(x,y,tipo)
-    for x,y in arvores: ver(x,y,"arvore")
+    for x,y,tipo,dado in props:
+        if abs(x-p.x)<1200 and abs(y-p.y)<1200: ver(x,y,tipo,dado)
     for c in casas:
         if -100 < (pg.Vector2(c.center)-C).dot(direc) < 1300:
             perto = pg.Vector2(max(c.left,min(C.x,c.right)), max(c.top,min(C.y,c.bottom)))
@@ -232,7 +279,29 @@ while True:
     for z,x,y,k,tipo,dado in sorted(coisas, key=lambda c:-c[0]):
         def R(a,b,w,h,cor): pg.draw.rect(tela,cor,(x+a*k,y+b*k,w*k+1,h*k+1),border_radius=int(3*k))
         def O(a,b,r,cor): pg.draw.circle(tela,cor,(x+a*k,y+b*k),r*k)
-        if tipo == "monte":
+        def T(c,*v): pg.draw.polygon(tela,c,[(x+a*k,y+b*k) for a,b in v])
+        def tom(c,f): return tuple(min(255,int(n*f)) for n in c)
+        if tipo == "copa":
+            R(-6,-45,12,45,(95,65,45)); O(0,-62,34,tom(dado,.75)); O(-10,-74,26,dado); O(8,-86,17,tom(dado,1.18))
+        elif tipo == "pinho":
+            R(-5,-30,10,30,(90,62,45))
+            for j in range(3):
+                l,b0 = 36-j*8, -24-j*27
+                T(dado,(-l,b0),(0,b0-52),(0,b0)); T(tom(dado,.75),(0,b0),(0,b0-52),(l,b0))
+        elif tipo == "gigante":
+            R(-22,-150,44,150,(100,65,48))
+            for a,b,r in ((-80,-170,60),(80,-170,60),(0,-200,85),(-45,-240,58),(50,-245,55),(0,-285,48)):
+                O(a,b,r,(225,130,180)); O(a-12,b-14,r*.65,(245,170,210))
+        elif tipo == "farol":
+            R(-28,-170,28,170,(215,205,190)); R(0,-170,28,170,(170,160,150))
+            T(dado,(-40,-170),(0,-250),(40,-170)); R(-9,-140,18,26,(90,120,160)); R(-11,-45,22,45,(95,65,55))
+        elif tipo == "monte":
+            c, t = dado
+            forma = lambda cor,*v: T(cor,*[(a*t,b*t) for a,b in v])
+            forma(c,(-120,0),(-55,-110),(0,-220),(0,0)); forma(tom(c,.7),(0,0),(0,-220),(48,-130),(125,0))
+            if t == 1.0: forma((244,247,252),(-32,-156),(0,-220),(28,-155),(10,-168),(-4,-145),(-16,-164))
+            if t > 1.5: forma((255,110,30),(-20,-188),(0,-220),(18,-187),(6,-120),(0,-170),(-10,-90))
+        elif tipo == "monte_antigo":
             forma = lambda c,*v: pg.draw.polygon(tela,c,[(x+a*k,y+b*k) for a,b in v])
             forma((110,118,140),(-110,0),(0,-210),(110,0)); forma((78,86,110),(0,-210),(110,0),(20,0))
             forma((245,248,252),(-38,-137),(0,-210),(38,-137),(14,-150),(0,-132),(-16,-152))

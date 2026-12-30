@@ -1,91 +1,36 @@
 import numpy as np, pygame as pg, random, json, os, math, sys
 from heroi import humano
+import base64, io, mapa_img
 pg.init()
 W, A = 960, 600
 tela = pg.display.set_mode((W, A), pg.SCALED); pg.display.set_caption("Cinzas do Sinal")
 F = pg.font.Font(None, 26)
-MW, MH = 3200, 2400
+MW, MH = 4096, 2304
 # nome, raridade, ataque, vida, cor
 H = [("Nara",3,18,120,(196,110,70)),("Téo",3,22,100,(230,200,70)),("Bia",3,16,140,(170,150,120)),
      ("Ícaro",4,30,170,(90,190,180)),("Dra. Salma",4,24,210,(230,240,230)),
      ("Vésper",5,46,260,(170,130,240)),("Corvo de Cobre",5,54,220,(225,95,90))]
-CIDADES = [pg.Rect(200,200,600,450), pg.Rect(2300,1650,650,500)]
-FLORESTAS = [pg.Rect(1100,150,900,700), pg.Rect(150,1300,1000,850)]
-LAGO = pg.Rect(1400,1150,500,380)
-rnd = random.Random(7)
-casas = [pg.Rect(c.x+40+i*190, c.y+40+j*220, 110, 90) for c in CIDADES for i in range(3) for j in range(2)]
-arvores = [(rnd.randrange(f.left,f.right), rnd.randrange(f.top,f.bottom)) for f in FLORESTAS for _ in range(70)]
-solidos = casas + [pg.Rect(x-10,y-5,20,30) for x,y in arvores]
-BAUS = [(1500,300),(1850,750),(300,1900),(1000,1500),(2900,300),(2600,900),(700,500),(2850,2050),(1650,1750),(3050,1200)]
-MAR = (38,120,165)
-mapa = pg.Surface((MW,MH)); mapa.fill(MAR)
-ILHAS = [((600,500),550,400,(150,185,95)), ((1600,500),620,430,(55,130,110)), ((700,1750),620,520,(175,100,150)),
-         ((2600,1850),540,430,(205,185,120)), ((2800,650),360,520,(185,200,215))]
-for a,b in ((0,1),(1,4),(0,2),(2,3),(3,4)):
-    pg.draw.line(mapa,(150,125,95),ILHAS[a][0],ILHAS[b][0],100)
-for (cx,cy),rx,ry,cor in ILHAS:
-    for n in range(14):
-        a = n*math.tau/14
-        pg.draw.circle(mapa,cor,(cx+int(math.cos(a)*rx*.65),cy+int(math.sin(a)*ry*.65)),int(min(rx,ry)*(.3+rnd.random()*.15)))
-    pg.draw.ellipse(mapa,cor,(cx-rx*.75,cy-ry*.75,rx*1.5,ry*1.5))
-NEVE, DESERTO, SOMBRA, PANTANO = (226,232,240), (206,170,104), (98,70,120), (72,112,90)
-def mancha(cx,cy,r,cor):
-    pg.draw.circle(mapa,cor,(cx,cy),r)
-    for n in range(16):
-        a = n*math.tau/16
-        pg.draw.circle(mapa,cor,(int(cx+math.cos(a)*r),int(cy+math.sin(a)*r)),int(r*(.15+rnd.random()*.3)))
-for cx,cy,r in ((1150,900,380),(1700,1150,480),(2300,1100,380),(1500,1800,420),(2050,1650,300)):
-    mancha(cx,cy,r,(96,145,78))
-mancha(520,800,330,DESERTO); mancha(330,520,200,DESERTO)
-mancha(1650,2030,380,NEVE); mancha(1350,2100,260,NEVE)
-mancha(1750,1150,290,SOMBRA); mancha(2850,500,300,PANTANO)
-for rio in (((950,0),(1100,600),(1000,1100),(1250,1500),(1150,2400)), ((3200,1350),(2500,1300),(2150,1550),(2000,2400))):
-    pg.draw.lines(mapa,MAR,False,rio,55)
-for q in BAUS: pg.draw.circle(mapa,(120,160,100),q,110)
-for c in CIDADES: pg.draw.rect(mapa,(175,165,150),c,border_radius=40)
-for a,b in ((0,1),(1,4),(0,2),(2,3),(3,4)): pg.draw.line(mapa,(158,128,88),ILHAS[a][0],ILHAS[b][0],38)
-for a,b in (((500,425),(700,500)),((1500,300),(1850,750)),((2625,1900),(2850,2050)),((700,1750),(300,1900))):
-    pg.draw.line(mapa,(158,128,88),a,b,30)
-for n in range(5000):
-    x,y = rnd.randrange(MW), rnd.randrange(MH)
-    cor = mapa.get_at((x,y))[:3]
-    if cor != MAR: pg.draw.circle(mapa,[max(0,v-22) for v in cor],(x,y),rnd.randrange(4,12))
+# posições em pixels da imagem do mapa (1 pixel = 2 unidades do mundo)
+def pts(*v): return [(x*2,y*2) for x,y in v]
+CIDADES = [pg.Rect(2174,880,200,200), pg.Rect(3120,1500,200,200)]
+BAUS = pts((608,250),(230,140),(520,690),(780,640),(1450,340),(1780,190),(1600,720),(1620,880),(230,920),(1400,690))
+INICIO = (2274,1200)
+dados = io.BytesIO(base64.b64decode(mapa_img.DADOS))
+original = pg.image.load(dados, "mapa.jpg")
+mapa = pg.transform.smoothscale(original, (MW,MH))
 chao = pg.surfarray.array3d(mapa)
-solo = np.any(chao != MAR, axis=2)
-zonas = chao.copy()
+r_, g_, b_ = (chao[:,:,n].astype(np.int16) for n in range(3))
+agua = (b_ > 90) & (r_ < 100) & (b_ > r_+45) & (g_ > r_+25)
+# suaviza para que pixels soltos não virem paredes
+m = pg.surfarray.make_surface(np.repeat((agua*255).astype(np.uint8)[:,:,None],3,2))
+m = pg.transform.smoothscale(pg.transform.smoothscale(m,(256,144)),(MW,MH))
+solo = pg.surfarray.array3d(m)[:,:,0] < 160
+solo |= (r_ > 170) & (g_ > 130) & (b_ < 160)   # estradas e areia
+del r_, g_, b_, agua, m
+for x,y in BAUS + [INICIO]: solo[x-40:x+40, y-40:y+40] = True
+solo[:40] = False; solo[-40:] = False; solo[:,:40] = False; solo[:,-40:] = False
 def terra(x,y): return 0<=x<MW and 0<=y<MH and bool(solo[int(x),int(y)])
-def suave(a, w, h):
-    g = pg.surfarray.make_surface(np.repeat(a[:,:,None],3,2).astype(np.uint8))
-    g = pg.transform.smoothscale(pg.transform.smoothscale(g,(w,h)),(MW,MH))
-    return pg.surfarray.array3d(g)[:,:,0].astype(np.float32)/255
-gerador = np.random.default_rng(7)
-def ruido(w,h): return suave(gerador.integers(0,256,(w,h)),w,h)
-relevo = ruido(24,18)*.5 + ruido(80,60)*.3 + ruido(320,240)*.2
-costa = suave(solo*255,64,48)
-luz = np.clip(1 + (relevo-np.roll(relevo,(14,14),(0,1)))*1.6 + (ruido(800,600)-.5)*.35, .6, 1.35)
-cor = chao.astype(np.float32)
-cor[solo & (relevo>.58)] = cor[solo & (relevo>.58)]*.5 + np.float32((125,120,112))*.5
-cor[solo & (costa<.72)] = (214,194,148)
-cor[~solo] = np.float32((22,72,112)) + costa[~solo,None]*np.float32((60,190,150))
-cor[solo] *= luz[solo,None]
-cor[~solo] *= (.9 + ruido(400,300)[~solo,None]*.2)
-chao = np.clip(cor,0,255).astype(np.uint8)
-mapa = pg.surfarray.make_surface(chao)
-del relevo, costa, luz, cor
-arvores = [a for a in arvores if terra(*a)]
-def zona(x,y): return tuple(int(v) for v in zonas[x,y])
-montes = []
-for n in range(2500):
-    x,y = rnd.randrange(1000,2100), rnd.randrange(1700,2350)
-    if len(montes) < 22 and all(zona(min(MW-1,x+a),min(MH-1,y+b)) == NEVE for a,b in ((0,0),(70,0),(-70,0),(0,70),(0,-70))) and all(math.dist((x,y),q)>160 for q in BAUS+montes):
-        montes.append((x,y))
-solidos += [pg.Rect(x-45,y-30,90,60) for x,y in montes]
-enfeites = []
-while len(enfeites) < 1400:
-    x,y = rnd.randrange(MW), rnd.randrange(MH)
-    if terra(x,y):
-        tipos = {NEVE:["pedra"], DESERTO:["cacto","pedra"], SOMBRA:["cristal","pedra"], PANTANO:["capim","arbusto"]}
-        enfeites.append((x,y,rnd.choice(tipos.get(zona(x,y), ["capim"]*5+["flor"]*2+["pedra","arbusto"]))))
+casas, arvores, montes, enfeites, solidos = [], [], [], [], []
 ARQ = os.path.join(os.path.expanduser("~"), "cinzas_mundo.json")
 S = {"cr":1600,"own":{"0":1},"ativo":0,"pity":0,"xp":0,"baus":[],"abates":0,"chefe":0,"pago":0,"pos":[500,430]}
 if os.path.exists(ARQ):
@@ -97,12 +42,13 @@ def salvar():
 def nivel(): return 1 + S["xp"]//200
 def forca(i): return (1+.1*(nivel()-1))*(1+.15*(S["own"][str(i)]-1))
 def vmax(): return int(H[S["ativo"]][3]*forca(S["ativo"]))
-p = pg.Vector2(S["pos"] if terra(*S["pos"]) else (500,430)); ang = passos = 0; hp = vmax(); direc = pg.Vector2(1,0)
+if S.get("mapa") != 2: S.update(mapa=2, baus=[], pos=list(INICIO))
+p = pg.Vector2(S["pos"] if terra(*S["pos"]) else INICIO); ang = passos = 0; hp = vmax(); direc = pg.Vector2(1,0)
 def inimigo(x,y,chefe=False):
     v = 900 if chefe else 80
     return {"p":pg.Vector2(x,y),"casa":pg.Vector2(x,y),"hp":v,"max":v,"chefe":chefe,"cd":0,"volta":0}
-inimigos = [inimigo(x,y) for x,y in [(1200,400),(1600,600),(1900,300),(500,1600),(900,1900),(400,2100),(2700,500),(3000,800),(2000,1900),(1300,1800),(2200,1100),(1100,1100)]]
-inimigos.append(inimigo(2900,550,True))
+inimigos = [inimigo(x,y) for x,y in pts((420,320),(700,250),(900,650),(300,650),(1300,700),(1550,330),(1760,250),(1500,780),(1700,700),(200,250),(330,850),(800,300))]
+inimigos.append(inimigo(3580,460,True))
 msg, tmsg = "Mouse: olhar e atacar. E poder, Q ultimate, F interagir, F11 tela cheia.", 8000
 ataque = esq = espera = energia = poder = 0
 preso, capturado = True, None
@@ -207,15 +153,16 @@ while True:
                 if esq > 0: energia = min(100,energia+35); avisar("Esquiva perfeita!")
                 else: hp -= 45 if e["chefe"] else 14
         if hp <= 0:
-            p = pg.Vector2(500,430); hp = vmax(); avisar("Você caiu e voltou para a cidade.")
+            p = pg.Vector2(INICIO); hp = vmax(); avisar("Você caiu e voltou para a cidade.")
         if not S["pago"] and len(S["baus"])>=3 and S["abates"]>=5:
             S["pago"] = 1; S["cr"] += 800; avisar("Missão concluída! +800 créditos")
 
     lado = pg.Vector2(-direc.y, direc.x); C = p-direc*160
     H_ = int(hz); alt = (470+(H_-200)*.4-H_)/3
-    linhas = (A-H_+2)//3
-    d = 480*alt/(np.arange(linhas)*3+1.5)
-    q = (np.arange(320)*3+1.5-480)/480
+    
+    linhas = (A-H_+1)//2
+    d = 480*alt/(np.arange(linhas)*2+1)
+    q = (np.arange(480)*2+1-480)/480
     X = C.x + d[None,:]*(direc.x + q[:,None]*lado.x)
     Y = C.y + d[None,:]*(direc.y + q[:,None]*lado.y)
     piso = chao[np.clip(X,0,MW-1).astype(int), np.clip(Y,0,MH-1).astype(int)]
@@ -232,7 +179,7 @@ while True:
     for base,pico,tom in ((0,75,(125,160,195)),(2,45,(90,130,160))):
         pts = [(x, H_-pico*abs(math.sin((x/170+ang*2.8+base)))*(.6+.4*math.sin(x/61+ang*8+base))) for x in range(0,W+20,20)]
         pg.draw.polygon(tela,tom,[(0,H_)]+pts+[(W,H_)])
-    tela.blit(pg.transform.scale(pg.surfarray.make_surface(piso),(960,linhas*3)),(0,H_))
+    tela.blit(pg.transform.scale(pg.surfarray.make_surface(piso),(960,linhas*2)),(0,H_))
     coisas = []
     def ver(x,y,tipo,dado=None):
         rel = pg.Vector2(x,y)-C; z = rel.dot(direc)
@@ -321,12 +268,12 @@ while True:
     texto(f"{H[S['ativo']][0]}  nível {nivel()}  créditos {S['cr']}",15,12)
     barra(15,36,220,hp/vmax(),(88,196,120)); barra(15,50,220,energia/100,(242,177,52))
     texto("Missão: "+("concluída. Cace o Colosso no nordeste!" if S["pago"] else f"baús {min(3,len(S['baus']))}/3, abates {min(5,S['abates'])}/5"),15,66)
-    tela.blit(pg.transform.scale(mapa,(160,120)),(790,10))
+    tela.blit(pg.transform.scale(original,(192,108)),(758,10))
     for n,(x,y) in enumerate(BAUS):
-        if n not in S["baus"]: pg.draw.circle(tela,(230,170,50),(790+x//20,10+y//20),3)
-    if not S["chefe"]: pg.draw.circle(tela,(230,80,80),(935,37),5)
-    pg.draw.circle(tela,(255,255,255),(790+int(p.x)//20,10+int(p.y)//20),4)
-    texto("Tab: invocar e trocar",15,A-28)
+        if n not in S["baus"]: pg.draw.circle(tela,(230,170,50),(758+x*192//MW,10+y*108//MH),3)
+    if not S["chefe"]: pg.draw.circle(tela,(230,80,80),(926,32),5)
+    pg.draw.circle(tela,(255,255,255),(758+int(p.x)*192//MW,10+int(p.y)*108//MH),4)
+    texto("Tab: invocar e trocar    M: mapa",15,A-28)
     if tmsg > 0: texto(msg,15,A-56,(255,230,140))
     texto("Poder (E): " + (f"{math.ceil(poder/1000)}s" if poder>0 else "pronto"), 700, A-56)
     texto("Ultimate (Q): " + ("pronto" if energia>=100 else f"{int(energia)}%"), 700, A-28)
@@ -338,4 +285,7 @@ while True:
         for n,i in enumerate(sorted(map(int,S["own"]))):
             texto(f"{'> ' if i==S['ativo'] else ''}{H[i][0]}  {H[i][1]}★  cópias {S['own'][str(i)]}",230,210+n*30,H[i][4])
         if tmsg > 0: texto(msg[:70],210,435,(255,230,140))
+    if pg.key.get_pressed()[pg.K_m]:
+        tela.blit(pg.transform.smoothscale(original,(W,540)),(0,30))
+        pg.draw.circle(tela,(255,40,40),(int(p.x*W/MW),30+int(p.y*540/MH)),7)
     pg.display.flip()

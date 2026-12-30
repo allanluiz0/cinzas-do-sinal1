@@ -1,0 +1,24 @@
+name: Montar o jogo
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  montar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pygame-ce numpy pyinstaller
+      - name: Colocar o link de download no launcher
+        shell: pwsh
+        run: |
+          $link = "https://github.com/${{ github.repository }}/releases/latest/download/CinzasDoSinal.exe"
+          (Get-Content launcher.py -Raw -Encoding utf8) -replace 'URL = ""', "URL = `"$link`"" | Set-Content launcher.py -Encoding utf8
+      - run: pyinstaller --onefile --windowed --name CinzasDoSinal jogo.py
+      - run: pyinstaller --onefile --windowed --name Launcher launcher.py
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v${{ github.run_number }} dist/CinzasDoSinal.exe dist/Launcher.exe --title "Cinzas do Sinal ${{ github.run_number }}" --notes "Baixe o Launcher.exe"
